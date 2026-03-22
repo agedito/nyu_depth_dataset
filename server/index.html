@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NYU Depth v2 — Dataset Preparer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0c13;
+    --surface:  #111420;
+    --surface2: #181c2e;
+    --border:   #232740;
+    --accent:   #38bdf8;
+    --accent2:  #818cf8;
+    --green:    #34d399;
+    --red:      #f87171;
+    --yellow:   #fbbf24;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --radius:   10px;
+  }
+
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px; min-height: 100vh;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    grid-template-rows: 64px 1fr;
+  }
+
+  /* ── Header ── */
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; gap: 14px;
+    padding: 0 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .logo {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; flex-shrink: 0;
+  }
+  .header-title { font-size: 15px; font-weight: 700; }
+  .header-sub   { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .badge {
+    margin-left: auto;
+    font-size: 11px; padding: 3px 10px; border-radius: 99px;
+    background: linear-gradient(90deg, #0ea5e922, #818cf822);
+    border: 1px solid var(--border); color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 24px 20px;
+    display: flex; flex-direction: column; gap: 20px;
+    overflow-y: auto;
+  }
+
+  .section-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 1.2px;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11px; color: var(--muted); }
+  .field input[type="text"], .field input[type="number"] {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 7px; color: var(--text);
+    padding: 8px 11px; font-size: 12px; outline: none; width: 100%;
+    transition: border-color .15s;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field .hint { font-size: 10px; color: var(--muted); line-height: 1.4; }
+
+  .toggle-row {
+    display: flex; align-items: center; gap: 8px;
+    cursor: pointer; padding: 8px 0;
+  }
+  .toggle-row input { accent-color: var(--accent); width: 14px; height: 14px; }
+  .toggle-row span  { font-size: 12px; }
+
+  .collapsible { display: flex; flex-direction: column; gap: 10px; }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  /* Info box */
+  .info-card {
+    background: #0c1f35; border: 1px solid #1d4463;
+    border-radius: var(--radius); padding: 12px 14px;
+    font-size: 11px; color: #7dd3fc; line-height: 1.7;
+  }
+  .info-card strong { color: var(--accent); }
+
+  /* Buttons */
+  .btn-primary {
+    width: 100%; padding: 11px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none; border-radius: 8px;
+    color: #fff; font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: opacity .2s, transform .1s;
+    letter-spacing: .3px;
+  }
+  .btn-primary:hover:not(:disabled) { opacity: .88; }
+  .btn-primary:active:not(:disabled) { transform: scale(.98); }
+  .btn-primary:disabled { opacity: .35; cursor: default; }
+
+  .btn-cancel {
+    width: 100%; padding: 9px;
+    background: none; border: 1px solid var(--red);
+    border-radius: 8px; color: var(--red);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background .15s;
+    display: none;
+  }
+  .btn-cancel:hover { background: #f8717115; }
+
+  /* ── Main content ── */
+  .main {
+    padding: 28px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 22px;
+  }
+
+  /* Pipeline steps */
+  .pipeline {
+    display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+    align-items: center; gap: 0;
+  }
+  .connector {
+    height: 2px; background: var(--border); position: relative;
+  }
+  .connector-fill {
+    position: absolute; top: 0; left: 0; height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%; transition: width .5s;
+  }
+
+  .step {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .step-circle {
+    width: 54px; height: 54px; border-radius: 50%;
+    border: 2px solid var(--border);
+    background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; position: relative;
+    transition: border-color .3s, background .3s;
+  }
+  .step-circle.active {
+    border-color: var(--accent);
+    background: #0ea5e915;
+    box-shadow: 0 0 16px #38bdf840;
+  }
+  .step-circle.done {
+    border-color: var(--green);
+    background: #34d39915;
+  }
+  .step-circle.error {
+    border-color: var(--red);
+    background: #f8717115;
+  }
+
+  /* spinning ring for active step */
+  .step-circle.active::before {
+    content: '';
+    position: absolute; inset: -5px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .step-label { font-size: 11px; font-weight: 600; text-align: center; color: var(--muted); }
+  .step-label.active { color: var(--accent); }
+  .step-label.done   { color: var(--green); }
+  .step-label.error  { color: var(--red); }
+
+  /* Per-step cards */
+  .step-cards { display: flex; flex-direction: column; gap: 12px; }
+
+  .step-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+    display: grid; grid-template-columns: 40px 1fr;
+    gap: 0 14px; align-items: start;
+    transition: border-color .3s;
+  }
+  .step-card.active { border-color: var(--accent); }
+  .step-card.done   { border-color: var(--green); }
+  .step-card.error  { border-color: var(--red); }
+
+  .step-card-icon {
+    width: 40px; height: 40px; border-radius: 8px;
+    background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; grid-row: 1 / 3;
+  }
+  .step-card-title { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .step-card-detail { font-size: 11px; color: var(--muted); }
+
+  .step-card-bar {
+    grid-column: 2; margin-top: 8px;
+    height: 4px; background: var(--border);
+    border-radius: 99px; overflow: hidden;
+  }
+  .step-card-fill {
+    height: 100%; width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    transition: width .4s;
+  }
+  .step-card-fill.done  { background: var(--green); }
+  .step-card-fill.error { background: var(--red); }
+
+  /* Overall progress */
+  .overall-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .overall-header { display: flex; justify-content: space-between; align-items: center; }
+  .overall-title  { font-size: 12px; font-weight: 600; }
+  .overall-pct    { font-size: 20px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .overall-bar {
+    height: 8px; background: var(--border); border-radius: 99px; overflow: hidden;
+  }
+  .overall-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 99px; transition: width .5s;
+  }
+  .overall-fill.done  { background: linear-gradient(90deg, var(--green), #059669); }
+  .overall-fill.error { background: var(--red); }
+  .overall-msg { font-size: 11px; color: var(--muted); }
+
+  /* Done banner */
+  .done-banner {
+    background: linear-gradient(135deg, #052e1c, #064e3b);
+    border: 1px solid #065f46;
+    border-radius: var(--radius); padding: 18px 20px;
+    display: none; align-items: center; gap: 14px;
+  }
+  .done-banner.visible { display: flex; }
+  .done-icon { font-size: 32px; }
+  .done-title { font-size: 14px; font-weight: 700; color: var(--green); }
+  .done-sub   { font-size: 11px; color: #6ee7b7; margin-top: 3px; }
+
+  /* Log */
+  details summary {
+    font-size: 10px; font-weight: 700; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted);
+    cursor: pointer; user-select: none; list-style: none;
+    display: flex; align-items: center; gap: 6px;
+  }
+  details summary::before { content: '▶'; font-size: 8px; transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  .log-box {
+    margin-top: 10px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 7px; padding: 12px;
+    font-size: 11px; font-family: 'Cascadia Code', 'Fira Code', monospace;
+    color: var(--muted); overflow-y: auto; max-height: 200px; white-space: pre-wrap;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🗂</div>
+  <div>
+    <div class="header-title">NYU Depth v2</div>
+    <div class="header-sub">Dataset preparation tool</div>
+  </div>
+  <span class="badge">654 test pairs · RGB + Depth</span>
+</header>
+
+<!-- Sidebar: config -->
+<aside class="sidebar">
+
+  <div>
+    <p class="section-label">Output</p>
+    <div class="field">
+      <label>Output directory</label>
+      <input type="text" id="outDir" value="nyu_test">
+      <span class="hint">Relative to /data/ — e.g. "nyu_test" → /data/nyu_test. Use an absolute path to override.</span>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <hr class="divider">
+
+  <div class="info-card">
+    <strong>Source:</strong> NYU Depth Dataset v2<br>
+    <strong>Size:</strong> ~2.8 GB download<br>
+    <strong>Output:</strong> 654 PNG + NPY pairs<br>
+    <strong>Depth unit:</strong> float32, metres
+  </div>
+
+  <div style="margin-top:auto; display:flex; flex-direction:column; gap:8px;">
+    <button class="btn-primary" id="startBtn">▶ Download Dataset</button>
+    <button class="btn-cancel"  id="cancelBtn">✕ Cancel</button>
+  </div>
+
+</aside>
+
+<!-- Main: progress -->
+<main class="main">
+
+  <!-- Pipeline overview -->
+  <div class="pipeline">
+    <div class="step">
+      <div class="step-circle" id="circleA">📦</div>
+      <div class="step-label"  id="labelA">Download MAT</div>
+    </div>
+    <div class="connector"><div class="connector-fill" id="conn1"></div></div>
+    <div class="step">
+      <div class="step-circle" id="circleB">📄</div>
+      <div class="step-label"  id="labelB">Download Splits</div>
+    </div>
+    <div class="connector"><div class="connector-fill" id="conn2"></div></div>
+    <div class="step">
+      <div class="step-circle" id="circleC">🖼</div>
+      <div class="step-label"  id="labelC">Extract Pairs</div>
+    </div>
+    <div class="connector"><div class="connector-fill" id="conn3"></div></div>
+    <div class="step">
+      <div class="step-circle" id="circleD">🎨</div>
+      <div class="step-label"  id="labelD">Depth PNG</div>
+    </div>
+  </div>
+
+  <!-- Overall bar -->
+  <div class="overall-card">
+    <div class="overall-header">
+      <span class="overall-title">Overall progress</span>
+      <span class="overall-pct" id="overallPct">—</span>
+    </div>
+    <div class="overall-bar"><div class="overall-fill" id="overallFill"></div></div>
+    <div class="overall-msg"  id="overallMsg">Run "Prepare Dataset" to start.</div>
+  </div>
+
+  <!-- Per-step cards -->
+  <div class="step-cards">
+
+    <div class="step-card" id="cardA">
+      <div class="step-card-icon">📦</div>
+      <div class="step-card-title">nyu_depth_v2_labeled.mat</div>
+      <div class="step-card-detail" id="detailA">~2.8 GB HDF5 file — downloaded once, reused on re-runs.</div>
+      <div class="step-card-bar"><div class="step-card-fill" id="fillA"></div></div>
+    </div>
+
+    <div class="step-card" id="cardB">
+      <div class="step-card-icon">📄</div>
+      <div class="step-card-title">splits.mat</div>
+      <div class="step-card-detail" id="detailB">Test split indices (654 images from Eigen et al.).</div>
+      <div class="step-card-bar"><div class="step-card-fill" id="fillB"></div></div>
+    </div>
+
+    <div class="step-card" id="cardC">
+      <div class="step-card-icon">🖼</div>
+      <div class="step-card-title">Extract image pairs</div>
+      <div class="step-card-detail" id="detailC">RGB → PNG · Depth → float32 NPY (metres)</div>
+      <div class="step-card-bar"><div class="step-card-fill" id="fillC"></div></div>
+    </div>
+
+    <div class="step-card" id="cardD">
+      <div class="step-card-icon">🎨</div>
+      <div class="step-card-title">Generate depth PNG previews</div>
+      <div class="step-card-detail" id="detailD">Grayscale PNG → depth_png/*.png — NPY files kept intact.</div>
+      <div class="step-card-bar"><div class="step-card-fill" id="fillD"></div></div>
+    </div>
+
+  </div>
+
+  <!-- Done banner -->
+  <div class="done-banner" id="doneBanner">
+    <div class="done-icon">✅</div>
+    <div>
+      <div class="done-title">Dataset ready</div>
+      <div class="done-sub"  id="doneSub"></div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <details>
+    <summary>Event log</summary>
+    <div class="log-box" id="logBox"></div>
+  </details>
+
+</main>
+
+<script>
+// Phase → UI mapping
+const PHASES = {
+  download_mat:    { circle: 'circleA', label: 'labelA', card: 'cardA', fill: 'fillA', detail: 'detailA', conn: null,    weight: 0.68, overallMsg: 'Downloading nyu_depth_v2_labeled.mat…' },
+  download_splits: { circle: 'circleB', label: 'labelB', card: 'cardB', fill: 'fillB', detail: 'detailB', conn: 'conn1', weight: 0.02, overallMsg: 'Downloading splits.mat…' },
+  extract:         { circle: 'circleC', label: 'labelC', card: 'cardC', fill: 'fillC', detail: 'detailC', conn: 'conn2', weight: 0.25, overallMsg: 'Extracting image pairs…' },
+  depth_png:       { circle: 'circleD', label: 'labelD', card: 'cardD', fill: 'fillD', detail: 'detailD', conn: 'conn3', weight: 0.05, overallMsg: 'Generating depth PNG previews…' },
+};
+const PHASE_ORDER = ['download_mat', 'download_splits', 'extract', 'depth_png'];
+
+let phaseProgress = { download_mat: 0, download_splits: 0, extract: 0, depth_png: 0 };
+let running = false;
+let es = null;
+
+// ── Start ─────────────────────────────────────────────────────────────────────
+document.getElementById('startBtn').addEventListener('click', async () => {
+  const raw    = document.getElementById('outDir').value.trim();
+  const outDir = raw.startsWith('/') ? raw : `/data/${raw}`;
+  if (!raw) { alert('Output directory is required.'); return; }
+
+  resetUI();
+  running = true;
+  document.getElementById('startBtn').disabled    = true;
+  document.getElementById('cancelBtn').style.display = '';
+  document.getElementById('overallMsg').textContent  = 'Starting…';
+  document.getElementById('overallPct').textContent  = '0%';
+
+  try {
+    const res = await fetch('/prepare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ out_dir: outDir }),
+    });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.detail ?? `HTTP ${res.status}`); }
+  } catch (e) {
+    alert(`Could not start: ${e.message}`);
+    resetButtons(); return;
+  }
+
+  if (es) es.close();
+  es = new EventSource('/stream');
+  es.onmessage = e => handleEvent(JSON.parse(e.data));
+  es.onerror   = () => { if (running) log('⚠ Stream disconnected'); };
+});
+
+// ── Cancel ────────────────────────────────────────────────────────────────────
+document.getElementById('cancelBtn').addEventListener('click', async () => {
+  await fetch('/cancel', { method: 'POST' });
+  if (es) { es.close(); es = null; }
+  log('⚠ Cancelled');
+  resetButtons();
+});
+
+// ── Event handler ─────────────────────────────────────────────────────────────
+function handleEvent(ev) {
+  log(`[${ev.phase}] ${ev.pct}%  ${ev.msg}`);
+
+  if (ev.phase === 'done')  { onDone(ev.msg);  return; }
+  if (ev.phase === 'error') { onError(ev.msg); return; }
+
+  const p = PHASES[ev.phase];
+  if (!p) return;
+
+  const done  = ev.pct >= 100;
+  const pct   = ev.pct;
+
+  // Update fill bar
+  const fill = document.getElementById(p.fill);
+  fill.style.width = `${pct}%`;
+  if (done) fill.classList.add('done');
+
+  // Update detail text
+  document.getElementById(p.detail).textContent = ev.msg;
+
+  // Update circle & label state
+  setStepState(ev.phase, done ? 'done' : 'active');
+
+  // Activate connector when phase completes
+  if (done && p.conn) {
+    document.getElementById(p.conn).style.width = '100%';
+  }
+
+  // Track progress
+  phaseProgress[ev.phase] = pct;
+
+  // Update card state
+  const card = document.getElementById(p.card);
+  card.className = 'step-card ' + (done ? 'done' : 'active');
+
+  // Overall progress
+  updateOverall();
+
+}
+
+function setStepState(phase, state) {
+  const p = PHASES[phase];
+  const circle = document.getElementById(p.circle);
+  const label  = document.getElementById(p.label);
+  circle.className = `step-circle ${state}`;
+  label.className  = `step-label  ${state}`;
+}
+
+function updateOverall() {
+  let total = 0;
+  for (const key of PHASE_ORDER) {
+    total += (phaseProgress[key] / 100) * PHASES[key].weight;
+  }
+  // Cap at 99 until the done event explicitly sets 100
+  const pct = Math.min(Math.round(total * 100), 99);
+  document.getElementById('overallFill').style.width = `${pct}%`;
+  document.getElementById('overallPct').textContent  = `${pct}%`;
+
+  // Use fixed label per phase (no image counters in overall)
+  for (const key of [...PHASE_ORDER].reverse()) {
+    if (phaseProgress[key] > 0 && phaseProgress[key] < 100) {
+      document.getElementById('overallMsg').textContent = PHASES[key].overallMsg;
+      return;
+    }
+  }
+}
+
+function onDone(msg) {
+  document.getElementById('overallFill').classList.add('done');
+  document.getElementById('overallFill').style.width = '100%';
+  document.getElementById('overallPct').textContent = '100%';
+  document.getElementById('overallMsg').textContent = `✔ ${msg}`;
+  document.getElementById('conn1').style.width = '100%';
+  document.getElementById('conn2').style.width = '100%';
+  document.getElementById('conn3').style.width = '100%';
+  const banner = document.getElementById('doneBanner');
+  document.getElementById('doneSub').textContent = msg;
+  banner.classList.add('visible');
+  resetButtons();
+  if (es) { es.close(); es = null; }
+}
+
+function onError(msg) {
+  document.getElementById('overallFill').classList.add('error');
+  document.getElementById('overallMsg').textContent = `Error: ${msg}`;
+  for (const key of PHASE_ORDER) {
+    if (phaseProgress[key] < 100) {
+      setStepState(key, 'error');
+      document.getElementById(PHASES[key].card).className = 'step-card error';
+      document.getElementById(PHASES[key].fill).classList.add('error');
+    }
+  }
+  resetButtons();
+  if (es) { es.close(); es = null; }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function resetUI() {
+  phaseProgress = { download_mat: 0, download_splits: 0, extract: 0, depth_png: 0 };
+  document.getElementById('doneBanner').classList.remove('visible');
+  for (const key of PHASE_ORDER) {
+    const p = PHASES[key];
+    document.getElementById(p.circle).className = 'step-circle';
+    document.getElementById(p.label).className  = 'step-label';
+    document.getElementById(p.card).className   = 'step-card';
+    document.getElementById(p.fill).style.width = '0%';
+    document.getElementById(p.fill).className   = 'step-card-fill';
+    if (p.conn) document.getElementById(p.conn).style.width = '0%';
+  }
+  document.getElementById('overallFill').className = 'overall-fill';
+  document.getElementById('overallFill').style.width = '0%';
+  document.getElementById('logBox').textContent = '';
+}
+
+function resetButtons() {
+  running = false;
+  document.getElementById('startBtn').disabled    = false;
+  document.getElementById('cancelBtn').style.display = 'none';
+}
+
+function log(msg) {
+  const box = document.getElementById('logBox');
+  box.textContent += msg + '\n';
+  box.scrollTop = box.scrollHeight;
+}
+</script>
+</body>
+</html>

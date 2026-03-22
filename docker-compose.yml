@@ -1,0 +1,22 @@
+services:
+  nyu-dataset:
+    build:
+      context: .
+    image: nyu-dataset:latest
+    container_name: nyu-dataset
+    ports:
+      - "${PORT:-8100}:8000"
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ./server:/app
+      - ./scripts:/app/scripts
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s

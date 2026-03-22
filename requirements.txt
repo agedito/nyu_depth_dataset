@@ -1,0 +1,7 @@
+h5py
+scipy
+numpy==1.26.4
+opencv-python-headless
+fastapi
+uvicorn[standard]
+pydantic
