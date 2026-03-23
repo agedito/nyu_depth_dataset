@@ -1,6 +1,7 @@
-.PHONY: up build down update logs ps
+.PHONY: up build down update logs ps download remove
 
-PORT ?=
+PORT    ?=
+OUT_DIR ?= nyu_test
 
 ifeq ($(OS),Windows_NT)
     ifneq ($(strip $(PORT)),)
@@ -43,3 +44,14 @@ logs:
 
 ps:
 	@docker compose ps
+
+remove:
+	@echo Removing container and image
+	@$(RUN_DOWN)
+	-docker rmi nyu-dataset:latest
+
+download: remove
+	@echo Starting service
+	@$(RUN_UP)
+	@docker compose exec nyu-dataset python3 /app/scripts/prepare_nyu.py --out /data/$(strip $(OUT_DIR))
+	$(MAKE) remove
